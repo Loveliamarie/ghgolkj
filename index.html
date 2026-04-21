@@ -1,0 +1,542 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Lucky Duck Room Review Game</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <style>
+        @import url('https://fonts.googleapis.com/css2?family=Fredoka+One&family=Lexend:wght@400;700&display=swap');
+        
+        body {
+            font-family: 'Lexend', sans-serif;
+            background-color: #fffbeb;
+            overflow-x: hidden;
+        }
+
+        h1, h2, h3 {
+            font-family: 'Fredoka One', cursive;
+        }
+
+        .cup {
+            transition: transform 0.4s cubic-bezier(0.4, 0, 0.2, 1);
+            cursor: pointer;
+            user-select: none;
+        }
+
+        .cup.lifted {
+            transform: translate(-50%, -100px) rotate(-15deg) !important;
+        }
+
+        .bounce-in {
+            animation: bounceIn 0.8s ease;
+        }
+
+        @keyframes bounceIn {
+            0% { transform: scale(0.3); opacity: 0; }
+            50% { transform: scale(1.05); }
+            70% { transform: scale(0.9); }
+            100% { transform: scale(1); opacity: 1; }
+        }
+
+        .floating {
+            animation: floating 3s ease-in-out infinite;
+        }
+
+        @keyframes floating {
+            0% { transform: translateY(0px); }
+            50% { transform: translateY(-10px); }
+            100% { transform: translateY(0px); }
+        }
+
+        .character-card {
+            background: linear-gradient(135deg, #ffffff 0%, #fefce8 100%);
+            box-shadow: 0 10px 15px -3px rgba(0, 0, 0, 0.1);
+        }
+
+        .match-card {
+            transition: all 0.2s ease;
+        }
+        
+        .match-card.selected {
+            border-color: #eab308;
+            background-color: #fefce8;
+            transform: scale(1.05);
+        }
+
+        .match-card.matched {
+            opacity: 0.5;
+            pointer-events: none;
+            border-color: #22c55e;
+            background-color: #f0fdf4;
+        }
+    </style>
+</head>
+<body class="flex flex-col min-h-screen items-center p-4">
+
+    <!-- Header & Score -->
+    <header class="w-full max-w-4xl flex justify-between items-center bg-white p-4 rounded-2xl shadow-md mb-6 border-b-4 border-yellow-200">
+        <div class="flex items-center gap-3">
+            <button onclick="goHome()" class="p-2 hover:bg-gray-100 rounded-full transition-colors text-2xl" title="Home">🏠</button>
+            <span class="text-4xl">🦆</span>
+            <div>
+                <h1 class="text-xl text-yellow-700 leading-tight">Lucky Duck Review!</h1>
+                <p id="stageIndicator" class="text-xs font-bold text-gray-400 uppercase tracking-widest">Main Menu</p>
+            </div>
+        </div>
+        <div class="bg-yellow-100 px-6 py-2 rounded-full font-bold text-yellow-800 text-xl">
+            Points: <span id="scoreDisplay">0</span>
+        </div>
+    </header>
+
+    <main id="gameContainer" class="w-full max-w-4xl bg-white rounded-3xl shadow-xl p-6 md:p-10 border-b-8 border-gray-100 min-h-[600px] flex flex-col items-center justify-center relative">
+        <!-- Content Injected Here -->
+    </main>
+
+    <!-- Review Modal (Quick Review during game) -->
+    <div id="reviewModal" class="fixed inset-0 bg-black/50 flex items-center justify-center hidden z-50 p-4">
+        <div class="bg-white rounded-3xl p-8 max-w-md w-full shadow-2xl text-center">
+            <h3 class="text-3xl text-yellow-600 mb-4">Quick Review</h3>
+            <div id="reviewContent" class="text-xl space-y-4 mb-6"></div>
+            <button onclick="closeReview()" class="w-full bg-yellow-500 hover:bg-yellow-600 text-white font-bold py-3 rounded-xl transition-colors">Got it!</button>
+        </div>
+    </div>
+
+    <script>
+        // --- SOUND EFFECTS LOGIC ---
+        let audioCtx;
+
+        function initAudio() {
+            if (!audioCtx) {
+                audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+            }
+        }
+
+        function playSoundEffect(type) {
+            initAudio();
+            const oscillator = audioCtx.createOscillator();
+            const gainNode = audioCtx.createGain();
+
+            oscillator.connect(gainNode);
+            gainNode.connect(audioCtx.destination);
+
+            if (type === 'correct') {
+                // High cheerful chime (Simulating Clap/Cheer)
+                oscillator.type = 'sine';
+                oscillator.frequency.setValueAtTime(523.25, audioCtx.currentTime); // C5
+                oscillator.frequency.exponentialRampToValueAtTime(880, audioCtx.currentTime + 0.1); // A5
+                gainNode.gain.setValueAtTime(0.2, audioCtx.currentTime);
+                gainNode.gain.exponentialRampToValueAtTime(0.01, audioCtx.currentTime + 0.3);
+                oscillator.start();
+                oscillator.stop(audioCtx.currentTime + 0.3);
+            } else {
+                // Low "Oh oh" thud
+                oscillator.type = 'sawtooth';
+                oscillator.frequency.setValueAtTime(150, audioCtx.currentTime); 
+                oscillator.frequency.exponentialRampToValueAtTime(80, audioCtx.currentTime + 0.2); 
+                gainNode.gain.setValueAtTime(0.2, audioCtx.currentTime);
+                gainNode.gain.exponentialRampToValueAtTime(0.01, audioCtx.currentTime + 0.3);
+                oscillator.start();
+                oscillator.stop(audioCtx.currentTime + 0.3);
+            }
+        }
+
+        const rooms = [
+            { id: 'bedroom', name: 'bedroom', emoji: '🛏️' },
+            { id: 'bathroom', name: 'bathroom', emoji: '🚿' },
+            { id: 'kitchen', name: 'kitchen', emoji: '🍳' },
+            { id: 'living room', name: 'living room', emoji: '📺' },
+            { id: 'dining room', name: 'dining room', emoji: '🍽️' }
+        ];
+
+        const allQuestions = [
+            // STAGE 1: SPELLING
+            { type: 'spelling', target: 'bedroom', options: ['bedrom', 'bedroom', 'badroom'], emoji: '🛏️' },
+            { type: 'spelling', target: 'bathroom', options: ['bathroom', 'bathrom', 'bathroon'], emoji: '🚿' },
+            { type: 'spelling', target: 'kitchen', options: ['kichen', 'kithen', 'kitchen'], emoji: '🍳' },
+            { type: 'spelling', target: 'living room', options: ['living room', 'leving room', 'liven room'], emoji: '📺' },
+            { type: 'spelling', target: 'dining room', options: ['dining room', 'dinning room', 'diner room'], emoji: '🍽️' },
+            
+            // STAGE 2: FILL IN THE BLANK
+            { type: 'fill', q: "Where ___ you?", a: "are", options: ["am", "are", "is"] },
+            { type: 'fill', q: "Where ___ he?", a: "is", options: ["am", "are", "is"] },
+            { type: 'fill', q: "Where ___ she?", a: "is", options: ["am", "are", "is"] },
+            { type: 'fill', q: "Where ___ Peter?", a: "is", options: ["am", "are", "is"] },
+            { type: 'fill', q: "Where ___ Mary?", a: "is", options: ["am", "are", "is"] },
+
+            // STAGE 3: SENTENCE
+            { type: 'sentence', q: "Where are you?", a: "I'm in the bedroom.", target: 'bedroom', charEmoji: '👦' },
+            { type: 'sentence', q: "Where's he?", a: "He is in the kitchen.", target: 'kitchen', charEmoji: '👨' },
+            { type: 'sentence', q: "Where's she?", a: "She is in the bathroom.", target: 'bathroom', charEmoji: '👩' },
+            { type: 'sentence', q: "Where's Peter?", a: "He is in the living room.", target: 'living room', charEmoji: '👦🏻' },
+            { type: 'sentence', q: "Where are you?", a: "I'm in the dining room.", target: 'dining room', charEmoji: '👧' }
+        ];
+
+        let currentQuestionIndex = 0;
+        let score = 0;
+        let duckPos = 0;
+        let selectedMatch = null;
+        let matchedCount = 0;
+
+        const gameContainer = document.getElementById('gameContainer');
+        const scoreDisplay = document.getElementById('scoreDisplay');
+        const reviewModal = document.getElementById('reviewModal');
+        const reviewContent = document.getElementById('reviewContent');
+        const stageIndicator = document.getElementById('stageIndicator');
+
+        function initGame() {
+            showIntro();
+        }
+
+        function goHome() {
+            currentQuestionIndex = 0;
+            showIntro();
+        }
+
+        function showIntro() {
+            stageIndicator.innerText = "Main Menu";
+            gameContainer.innerHTML = `
+                <div class="text-center bounce-in">
+                    <div class="text-8xl mb-6 floating">🦆</div>
+                    <h2 class="text-4xl text-yellow-700 mb-4">The Big Review!</h2>
+                    <p class="text-xl text-gray-600 mb-8 max-w-md mx-auto">
+                        Study the words or start the game!
+                    </p>
+                    <div class="flex flex-col sm:flex-row gap-4 justify-center">
+                        <button onclick="showReviewScreen()" class="bg-blue-500 hover:bg-blue-600 text-white text-2xl font-bold py-4 px-12 rounded-2xl shadow-lg transform active:scale-95 transition-all">📖 REVIEW</button>
+                        <button onclick="showQuestion()" class="bg-yellow-500 hover:bg-yellow-600 text-white text-2xl font-bold py-4 px-12 rounded-2xl shadow-lg transform active:scale-95 transition-all">🎮 PLAY GAME</button>
+                    </div>
+                </div>
+            `;
+        }
+
+        // --- REVIEW SCREEN LOGIC ---
+        function showReviewScreen() {
+            stageIndicator.innerText = "Study Mode";
+            matchedCount = 0;
+            selectedMatch = null;
+
+            const emojis = [...rooms].sort(() => Math.random() - 0.5);
+            const names = [...rooms].sort(() => Math.random() - 0.5);
+
+            gameContainer.innerHTML = `
+                <div class="w-full bounce-in flex flex-col items-center">
+                    <h2 class="text-3xl text-blue-600 mb-6">Vocabulary Match</h2>
+                    
+                    <div class="grid grid-cols-2 gap-8 w-full max-w-2xl mb-12">
+                        <div class="flex flex-col gap-4">
+                            ${emojis.map(r => `
+                                <button id="emoji-${r.id}" onclick="handleMatch('emoji', '${r.id}')" class="match-card p-4 bg-white border-4 border-gray-100 rounded-2xl text-5xl hover:border-blue-200 transition-all">
+                                    ${r.emoji}
+                                </button>
+                            `).join('')}
+                        </div>
+                        <div class="flex flex-col gap-4">
+                            ${names.map(r => `
+                                <button id="name-${r.id}" onclick="handleMatch('name', '${r.id}')" class="match-card p-4 bg-white border-4 border-gray-100 rounded-2xl text-xl font-bold text-gray-700 hover:border-blue-200 transition-all">
+                                    ${r.name}
+                                </button>
+                            `).join('')}
+                        </div>
+                    </div>
+
+                    <div class="w-full border-t-2 border-dashed border-gray-200 pt-8 mb-8">
+                        <h2 class="text-3xl text-blue-600 mb-6 text-center">Sentence Patterns</h2>
+                        <div class="space-y-4 max-w-lg mx-auto">
+                            <div class="bg-blue-50 p-4 rounded-xl text-lg"><span class="font-bold text-blue-600">Q:</span> Where are you? <br><span class="font-bold text-green-600">A:</span> I'm in the [room].</div>
+                            <div class="bg-blue-50 p-4 rounded-xl text-lg"><span class="font-bold text-blue-600">Q:</span> Where's he / she / Peter? <br><span class="font-bold text-green-600">A:</span> He / She is in the [room].</div>
+                        </div>
+                    </div>
+
+                    <button onclick="showQuestion()" class="bg-yellow-500 hover:bg-yellow-600 text-white text-xl font-bold py-4 px-12 rounded-2xl shadow-lg transition-all">START GAME NOW</button>
+                </div>
+            `;
+        }
+
+        function handleMatch(type, id) {
+            initAudio();
+            const btn = document.getElementById(`${type}-${id}`);
+            if (btn.classList.contains('matched')) return;
+            document.querySelectorAll(`.match-card`).forEach(b => {
+                if (b.id.startsWith(type)) b.classList.remove('selected');
+            });
+            btn.classList.add('selected');
+            if (!selectedMatch) {
+                selectedMatch = { type, id };
+            } else {
+                if (selectedMatch.type !== type && selectedMatch.id === id) {
+                    playSoundEffect('correct');
+                    document.getElementById(`emoji-${id}`).classList.add('matched');
+                    document.getElementById(`name-${id}`).classList.add('matched');
+                    matchedCount++;
+                    selectedMatch = null;
+                    if (matchedCount === rooms.length) {
+                        setTimeout(() => {
+                            const status = document.createElement('div');
+                            status.className = "text-2xl font-bold text-green-600 mt-4 animate-bounce";
+                            status.innerText = "All matched! Great job!";
+                            gameContainer.appendChild(status);
+                        }, 200);
+                    }
+                } else {
+                    playSoundEffect('wrong');
+                    const prev = selectedMatch;
+                    selectedMatch = { type, id };
+                    document.getElementById(`${prev.type}-${prev.id}`).classList.remove('selected');
+                }
+            }
+        }
+
+        // --- GAME LOGIC ---
+        function updateStageText() {
+            if (currentQuestionIndex >= allQuestions.length) return;
+            const type = allQuestions[currentQuestionIndex].type;
+            if(type === 'spelling') stageIndicator.innerText = "Stage 1: Spelling";
+            else if(type === 'fill') stageIndicator.innerText = "Stage 2: Fill in the blank";
+            else stageIndicator.innerText = "Stage 3: Make a sentence";
+        }
+
+        function showQuestion() {
+            updateStageText();
+            const question = allQuestions[currentQuestionIndex];
+            if (question.type === 'spelling') renderSpelling(question);
+            else if (question.type === 'fill') renderFill(question);
+            else renderSentence(question);
+        }
+
+        function renderSpelling(q) {
+            gameContainer.innerHTML = `
+                <div class="w-full bounce-in flex flex-col items-center">
+                    <h2 class="text-3xl text-center text-blue-600 mb-4">Choose the correct spelling:</h2>
+                    <div class="text-9xl mb-8">${q.emoji}</div>
+                    <div class="grid grid-cols-1 md:grid-cols-3 gap-6 mb-10 w-full">
+                        ${q.options.map(opt => `
+                            <button onclick="checkAnswer('${opt}')" class="bg-white border-4 border-gray-200 hover:border-yellow-400 p-8 rounded-3xl text-2xl font-bold text-gray-700 transition-all hover:shadow-lg">
+                                ${opt}
+                            </button>
+                        `).join('')}
+                    </div>
+                    <div id="sentenceResult" class="h-12 text-center text-2xl font-bold opacity-0 transition-opacity"></div>
+                </div>
+            `;
+        }
+
+        function renderFill(q) {
+            gameContainer.innerHTML = `
+                <div class="w-full bounce-in flex flex-col items-center">
+                    <h2 class="text-3xl text-center text-blue-600 mb-12">Complete the question:</h2>
+                    <div class="text-5xl font-bold text-gray-800 mb-12 bg-gray-50 px-10 py-6 rounded-3xl border-4 border-dashed border-gray-200">
+                        ${q.q.replace('___', '<span class="text-yellow-500">___</span>')}
+                    </div>
+                    <div class="grid grid-cols-1 md:grid-cols-3 gap-6 mb-10 w-full">
+                        ${q.options.map(opt => `
+                            <button onclick="checkAnswer('${opt}')" class="bg-white border-4 border-gray-200 hover:border-blue-400 p-8 rounded-3xl text-3xl font-bold text-gray-700 transition-all hover:shadow-lg">
+                                ${opt}
+                            </button>
+                        `).join('')}
+                    </div>
+                    <div id="sentenceResult" class="h-12 text-center text-2xl font-bold opacity-0 transition-opacity"></div>
+                </div>
+            `;
+        }
+
+        function renderSentence(q) {
+            const targetRoom = rooms.find(r => r.id === q.target);
+            let options = [q.target];
+            while(options.length < 3) {
+                let r = rooms[Math.floor(Math.random() * rooms.length)].id;
+                if(!options.includes(r)) options.push(r);
+            }
+            options.sort(() => Math.random() - 0.5);
+
+            gameContainer.innerHTML = `
+                <div class="w-full bounce-in flex flex-col items-center">
+                    <div class="character-card p-6 rounded-3xl border-2 border-dashed border-yellow-200 mb-8 flex flex-col items-center scale-110">
+                        <div class="flex items-center gap-4">
+                            <span class="text-6xl">${q.charEmoji}</span>
+                            <span class="text-4xl">➡️</span>
+                            <span class="text-7xl">${targetRoom.emoji}</span>
+                        </div>
+                    </div>
+                    <h2 class="text-4xl text-center text-blue-600 mb-8">${q.q}</h2>
+                    <div class="grid grid-cols-1 md:grid-cols-3 gap-6 mb-10 w-full">
+                        ${options.map(optId => {
+                            const room = rooms.find(r => r.id === optId);
+                            return `
+                                <button onclick="checkAnswer('${optId}')" class="group bg-white border-4 border-gray-200 hover:border-green-400 p-6 rounded-3xl transition-all hover:shadow-xl flex flex-col items-center">
+                                    <span class="text-7xl group-hover:scale-110 transition-transform mb-4">${room.emoji}</span>
+                                    <span class="text-xl font-bold text-gray-700">${room.name}</span>
+                                </button>
+                            `;
+                        }).join('')}
+                    </div>
+                    <div id="sentenceResult" class="h-16 text-center text-2xl font-bold opacity-0 transition-opacity flex items-center justify-center"></div>
+                </div>
+            `;
+        }
+
+        function checkAnswer(selected) {
+            const q = allQuestions[currentQuestionIndex];
+            const sentenceDiv = document.getElementById('sentenceResult');
+            let isCorrect = false;
+
+            if (q.type === 'spelling') isCorrect = (selected === q.target);
+            else if (q.type === 'fill') isCorrect = (selected === q.a);
+            else isCorrect = (selected === q.target);
+
+            sentenceDiv.classList.remove('opacity-0');
+            if (isCorrect) {
+                playSoundEffect('correct');
+                sentenceDiv.className = "h-16 text-center text-2xl font-bold text-green-600 flex items-center justify-center";
+                
+                if (q.type === 'sentence') {
+                    sentenceDiv.innerHTML = `✓ ${q.a}`;
+                } else if (q.type === 'fill') {
+                    sentenceDiv.innerHTML = `✓ ${q.q.replace('___', selected)}`;
+                } else {
+                    sentenceDiv.innerHTML = "✓ Correct!";
+                }
+                
+                setTimeout(showDuckGame, 1500);
+            } else {
+                playSoundEffect('wrong');
+                sentenceDiv.className = "h-16 text-center text-2xl font-bold text-red-500 flex items-center justify-center";
+                sentenceDiv.innerHTML = "Try again!";
+            }
+        }
+
+        function showDuckGame() {
+            duckPos = Math.floor(Math.random() * 3);
+            gameContainer.innerHTML = `
+                <div class="text-center w-full">
+                    <h2 class="text-3xl text-yellow-600 mb-4">Find the Lucky Duck!</h2>
+                    <p id="gameStatus" class="text-lg text-gray-600 mb-8">Look closely! Here is the duck...</p>
+                    <div class="flex justify-center gap-10 md:gap-24 mb-16 h-48 relative">
+                        ${[0, 1, 2].map(i => `
+                            <div id="cup-wrapper-${i}" class="relative w-32 h-32 self-end">
+                                <div id="item-${i}" class="absolute bottom-4 left-1/2 -translate-x-1/2 text-6xl transition-opacity duration-200 opacity-0 z-0">🦆</div>
+                                <div id="cup-${i}" class="cup absolute bottom-0 left-1/2 -translate-x-1/2 text-9xl z-10 origin-bottom pointer-events-none">🥤</div>
+                            </div>
+                        `).join('')}
+                    </div>
+                    <div id="postGameButtons" class="hidden flex justify-center gap-4">
+                        <button onclick="openReview()" class="bg-blue-500 hover:bg-blue-600 text-white font-bold py-3 px-8 rounded-xl transition-all">Quick Review</button>
+                        <button onclick="nextQuestion()" class="bg-yellow-500 hover:bg-yellow-600 text-white font-bold py-3 px-8 rounded-xl transition-all">Next Question</button>
+                    </div>
+                </div>
+            `;
+
+            setTimeout(() => {
+                const targetItem = document.getElementById(`item-${duckPos}`);
+                const targetCup = document.getElementById(`cup-${duckPos}`);
+                targetItem.classList.remove('opacity-0');
+                targetCup.classList.add('lifted');
+                setTimeout(() => {
+                    targetCup.classList.remove('lifted');
+                    setTimeout(() => {
+                        targetItem.classList.add('opacity-0');
+                        document.getElementById('gameStatus').innerText = "Shuffling...";
+                        shuffleCups();
+                    }, 500);
+                }, 1500);
+            }, 500);
+        }
+
+        async function shuffleCups() {
+            for(let i=0; i<3; i++) {
+                const item = document.getElementById(`item-${i}`);
+                if(item) item.classList.add('opacity-0');
+            }
+            for (let i = 0; i < 8; i++) {
+                const c1 = Math.floor(Math.random() * 3);
+                let c2 = Math.floor(Math.random() * 3);
+                while (c1 === c2) c2 = Math.floor(Math.random() * 3);
+                const el1 = document.getElementById(`cup-wrapper-${c1}`);
+                const el2 = document.getElementById(`cup-wrapper-${c2}`);
+                const rect1 = el1.getBoundingClientRect();
+                const rect2 = el2.getBoundingClientRect();
+                const dist = rect2.left - rect1.left;
+                el1.style.transition = 'transform 0.25s ease-in-out';
+                el2.style.transition = 'transform 0.25s ease-in-out';
+                el1.style.transform = `translateX(${dist}px)`;
+                el2.style.transform = `translateX(${-dist}px)`;
+                await new Promise(r => setTimeout(r, 260));
+                el1.style.transition = 'none';
+                el2.style.transition = 'none';
+                el1.style.transform = 'none';
+                el2.style.transform = 'none';
+                if (duckPos === c1) duckPos = c2;
+                else if (duckPos === c2) duckPos = c1;
+            }
+            document.getElementById('gameStatus').innerText = "Where is the Lucky Duck?";
+            document.querySelectorAll('.cup').forEach((c, idx) => {
+                c.classList.remove('pointer-events-none');
+                c.setAttribute('onclick', `revealCup(${idx})`);
+            });
+        }
+
+        function revealCup(index) {
+            const status = document.getElementById('gameStatus');
+            const buttons = document.getElementById('postGameButtons');
+            for(let i=0; i<3; i++) {
+                const cup = document.getElementById(`cup-${i}`);
+                const item = document.getElementById(`item-${i}`);
+                cup.classList.add('lifted');
+                cup.classList.add('pointer-events-none');
+                item.classList.remove('opacity-0');
+                item.innerHTML = (i === duckPos) ? "🦆" : "❌";
+            }
+            if (index === duckPos) {
+                playSoundEffect('correct');
+                status.innerHTML = "<span class='text-green-600 font-bold text-2xl'>FOUND IT! +3 Points</span>";
+                updateScore(3);
+            } else {
+                playSoundEffect('wrong');
+                status.innerHTML = "<span class='text-gray-500 font-bold text-2xl'>Not there! +1 Point</span>";
+                updateScore(1);
+            }
+            buttons.classList.remove('hidden');
+        }
+
+        function updateScore(points) {
+            score += points;
+            scoreDisplay.innerText = score;
+        }
+
+        function openReview() {
+            const q = allQuestions[currentQuestionIndex];
+            let html = "";
+            if (q.type === 'spelling') html = `<div class='bg-yellow-50 p-4 rounded-xl font-bold'>Spelling: ${q.target}</div>`;
+            else if (q.type === 'fill') html = `<div class='bg-blue-50 p-4 rounded-xl font-bold'>Question: ${q.q.replace('___', q.a)}</div>`;
+            else html = `<div class='bg-green-50 p-4 rounded-xl font-bold'>Whole Sentence: ${q.a}</div>`;
+            reviewContent.innerHTML = html;
+            reviewModal.classList.remove('hidden');
+        }
+
+        function closeReview() {
+            reviewModal.classList.add('hidden');
+        }
+
+        function nextQuestion() {
+            currentQuestionIndex++;
+            if (currentQuestionIndex >= allQuestions.length) showFinalScore();
+            else showQuestion();
+        }
+
+        function showFinalScore() {
+            stageIndicator.innerText = "Game Over";
+            gameContainer.innerHTML = `
+                <div class="text-center bounce-in">
+                    <h2 class="text-4xl text-yellow-700 mb-6">Game Complete!</h2>
+                    <div class="text-8xl mb-6">🏆</div>
+                    <p class="text-2xl mb-2">Final Score</p>
+                    <p class="text-6xl font-bold text-yellow-500 mb-8">${score}</p>
+                    <button onclick="goHome()" class="bg-yellow-500 hover:bg-yellow-600 text-white text-xl font-bold py-4 px-10 rounded-2xl shadow-lg transition-all">BACK TO HOME</button>
+                </div>
+            `;
+        }
+
+        window.onload = initGame;
+    </script>
+</body>
+</html>
